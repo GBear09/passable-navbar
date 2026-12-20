@@ -1,7 +1,7 @@
-# Passable Navbar (`v1.1.2`)
+# Passable Navbar (`v1.1.3`)
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/default)
-[![version](https://img.shields.io/badge/version-v1.1.2-blue.svg)](https://github.com/GBear09/passable-navbar/releases)
+[![version](https://img.shields.io/badge/version-v1.1.3-blue.svg)](https://github.com/GBear09/passable-navbar/releases)
 [![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 A **Material 3 Expressive (M3E)** hybrid **Global + Card** navigation bar for Home Assistant — built as the unified shell for the Passable dashboard card family.

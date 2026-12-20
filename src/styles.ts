@@ -554,7 +554,7 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
       min-width: 0;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       padding: 6px 8px 6px 6px;
       min-height: 48px;
       border-radius: var(--pn-radius-full);
@@ -838,6 +838,13 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
       text-overflow: ellipsis;
     }
 
+    .media-ctrls {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
     .media-ctrl-btn {
       width: 34px;
       height: 34px;
@@ -857,6 +864,10 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
 
     .media-ctrl-btn:hover {
       background: color-mix(in srgb, currentColor 12%, transparent);
+    }
+
+    .media-ctrl-btn:active {
+      transform: scale(0.9);
     }
 
     .media-ctrl-btn ha-icon {

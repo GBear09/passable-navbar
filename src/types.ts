@@ -282,6 +282,7 @@ export interface NormalizedPlayerState {
   duration: number;
   position: number;
   positionUpdatedAt: string | null;
+  canNext: boolean;
 }
 
 export interface NavbarMetrics {

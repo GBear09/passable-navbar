@@ -96,6 +96,16 @@ function resolvePlayerState(
         ? maAttrs.media_position_updated_at
         : null;
 
+  const rawFeat = typeof attrs.supported_features === "number" ? attrs.supported_features : null;
+  const maFeat = typeof maAttrs.supported_features === "number" ? maAttrs.supported_features : null;
+  const supportsNext =
+    (rawFeat !== null && (rawFeat & 32) !== 0) ||
+    (maFeat !== null && (maFeat & 32) !== 0) ||
+    (rawFeat === null && maFeat === null);
+  const canNext =
+    supportsNext &&
+    (state === "playing" || state === "paused" || maSt?.state === "playing" || maSt?.state === "paused");
+
   return {
     config: cfg,
     entityId: cfg.entity_id,
@@ -111,6 +121,7 @@ function resolvePlayerState(
     duration,
     position,
     positionUpdatedAt,
+    canNext,
   };
 }
 
@@ -734,6 +745,20 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       void this.hass.callService("media_player", "media_play_pause", { entity_id: targetId });
     }
 
+    _nextTrack(e: Event, player?: NormalizedPlayerState | null): void {
+      e.stopPropagation();
+      if (!this.hass) return;
+      const p = player || this._getEffectivePlayersInfo().active;
+      if (!p) return;
+      const maSt = p.maEntityId ? this.hass.states?.[p.maEntityId] : undefined;
+      const targetId =
+        p.maEntityId && maSt && (maSt.state === "playing" || maSt.state === "paused")
+          ? p.maEntityId
+          : p.entityId;
+      if (!targetId) return;
+      void this.hass.callService("media_player", "media_next_track", { entity_id: targetId });
+    }
+
     _startHold(action: any): void {
       this._holdFired = false;
       if (!action) return;
@@ -1014,14 +1039,32 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
                           `
                         : ""}
                     </div>
-                    <button
-                      class="media-ctrl-btn primary"
-                      title="${info.active?.isPlaying ? "Pause" : "Play"}"
-                      aria-label="${info.active?.isPlaying ? "Pause" : "Play"}"
-                      @click=${(e: Event) => this._togglePlayPause(e)}
-                    >
-                      <ha-icon icon="${info.active?.isPlaying ? "mdi:pause" : "mdi:play"}"></ha-icon>
-                    </button>
+                    <div class="media-ctrls">
+                      <button
+                        class="media-ctrl-btn primary"
+                        title="${info.active?.isPlaying ? "Pause" : "Play"}"
+                        aria-label="${info.active?.isPlaying ? "Pause" : "Play"}"
+                        @touchstart=${(e: Event) => e.stopPropagation()}
+                        @touchend=${(e: Event) => e.stopPropagation()}
+                        @click=${(e: Event) => this._togglePlayPause(e)}
+                      >
+                        <ha-icon icon="${info.active?.isPlaying ? "mdi:pause" : "mdi:play"}"></ha-icon>
+                      </button>
+                      ${info.active?.canNext
+                        ? html`
+                            <button
+                              class="media-ctrl-btn"
+                              title="Next track"
+                              aria-label="Next track"
+                              @touchstart=${(e: Event) => e.stopPropagation()}
+                              @touchend=${(e: Event) => e.stopPropagation()}
+                              @click=${(e: Event) => this._nextTrack(e, info.active)}
+                            >
+                              <ha-icon icon="mdi:skip-next"></ha-icon>
+                            </button>
+                          `
+                        : ""}
+                    </div>
                     ${info.active && info.active.duration > 0
                       ? html`
                           <div class="media-progress-bar">

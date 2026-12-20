@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.3 — 2026-12-20
+- **Inline Skip Next button on media player chip**: Added a `mdi:skip-next` control next to Play/Pause on the navbar media pill when the active player supports skipping (`NEXT_TRACK` feature flag) and is playing or paused.
+- **Music Assistant queue awareness**: `_nextTrack()` targets the active Music Assistant entity when playing/paused so queue and radio skips work properly, falling back to the hardware entity otherwise.
+- **Touch-swipe isolation**: Stopped `touchstart`/`touchend` propagation on Play/Pause and Skip Next buttons so tapping controls never triggers horizontal speaker cycling.
+
 ## v1.1.2 — 2026-12-20
 - **Fixed nested popup swipe-to-close isolation**: Scoped sheet drag-handle detection strictly to the navbar sheet's own direct `.sheet-drag-handle` and `.popup-header`, and ignored touch gestures originating inside nested card popups (`.popup-overlay`, `.popup-content`, `[role="dialog"]`, `[aria-modal="true"]`).
 - **Nested `Escape` key guard**: Deferred closing the navbar sheet on `Escape` when the mounted card currently has an open nested popup.

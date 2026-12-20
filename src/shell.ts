@@ -236,8 +236,10 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       };
       this._keyHandler = (e: KeyboardEvent) => {
         if (e.key === "Escape") {
-          if (this._activeSheet) this._closeSheet();
-          else if (this._moreOpen || this._zonePickerOpen) {
+          if (this._activeSheet) {
+            if (this._hasOpenNestedPopup()) return;
+            this._closeSheet();
+          } else if (this._moreOpen || this._zonePickerOpen) {
             this._moreOpen = false;
             this._zonePickerOpen = false;
           }
@@ -418,11 +420,30 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
         return false;
       };
 
+      const ownHandle = sheetEl.querySelector(":scope > .sheet-drag-handle");
+      const ownHeader = sheetEl.querySelector(":scope > .popup-header");
       const isHandleTarget = (ev: Event): boolean => {
         const path = ev.composedPath ? ev.composedPath() : [];
         for (const node of path) {
           if (node === sheetEl) break;
-          if (node instanceof HTMLElement && (node.classList?.contains("sheet-drag-handle") || node.classList?.contains("popup-header"))) {
+          if (node === ownHandle || node === ownHeader) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const isNestedPopupTarget = (ev: Event): boolean => {
+        const path = ev.composedPath ? ev.composedPath() : [];
+        for (const node of path) {
+          if (node === sheetEl) break;
+          if (!(node instanceof HTMLElement)) continue;
+          if (
+            node.classList?.contains("popup-overlay") ||
+            node.classList?.contains("popup-content") ||
+            node.getAttribute("role") === "dialog" ||
+            node.getAttribute("aria-modal") === "true"
+          ) {
             return true;
           }
         }
@@ -486,6 +507,7 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
         "touchstart",
         (e: TouchEvent) => {
           if (e.touches.length !== 1) return;
+          if (isNestedPopupTarget(e)) return;
           if (isInteractiveTarget(e)) return;
           const handle = isHandleTarget(e);
           if (!handle && !isAtScrollTop(e)) return;
@@ -560,6 +582,12 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       this._activeSheet = mode;
       this._activeSheetAction = action || null;
       this._mountedCardKey = "";
+    }
+
+    _hasOpenNestedPopup(): boolean {
+      const sr = this._mountedCard?.shadowRoot;
+      if (!sr) return false;
+      return Boolean(sr.querySelector('.popup-overlay, [role="dialog"][aria-modal="true"]'));
     }
 
     _closeSheet(): void {

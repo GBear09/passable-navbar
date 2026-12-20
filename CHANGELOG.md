@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.2 — 2026-12-20
+- **Fixed nested popup swipe-to-close isolation**: Scoped sheet drag-handle detection strictly to the navbar sheet's own direct `.sheet-drag-handle` and `.popup-header`, and ignored touch gestures originating inside nested card popups (`.popup-overlay`, `.popup-content`, `[role="dialog"]`, `[aria-modal="true"]`).
+- **Nested `Escape` key guard**: Deferred closing the navbar sheet on `Escape` when the mounted card currently has an open nested popup.
+
 ## v1.1.1 — 2026-12-20
 - **Fixed popover clickability**: Raised `.pn-root.has-popover` to `z-index: 25` so `.popover-scrim` (`z-index: 20`) no longer intercepts taps on the Active Zone Quick-Switcher or `More` popover.
 - **Strict `active_when` filtering**: Active-player list and quick switcher now strictly respect `media_player.active_when` (default `"playing"`), excluding paused Sonos speakers and updating the chip label to `N playing`.

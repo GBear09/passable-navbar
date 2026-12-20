@@ -16,7 +16,7 @@ await esbuild.build({
   minify: true,
   legalComments: "none",
   banner: {
-    js: "/** Passable Navbar v1.1.1 | Material 3 Expressive Hybrid Global & Card Navbar */",
+    js: "/** Passable Navbar v1.1.2 | Material 3 Expressive Hybrid Global & Card Navbar */",
   },
 });
 

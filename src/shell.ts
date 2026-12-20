@@ -305,17 +305,15 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       const playingCount = activePlaying.length || players.filter((p) => p.isPlaying).length;
       const anyActive = players.some(isAct);
 
-      // Active players list for quick switching (playing or paused coordinators, falling back to all playing/paused)
-      const activeCoordinators = players.filter((p) => (p.isPlaying || p.isPaused) && !p.isGroupChild);
+      // Active players list for quick switching strictly respects media_player.active_when
+      const activeCoordinators = players.filter((p) => isAct(p) && !p.isGroupChild);
       const activePlayers =
-        activeCoordinators.length > 0
-          ? activeCoordinators
-          : players.filter((p) => p.isPlaying || p.isPaused);
+        activeCoordinators.length > 0 ? activeCoordinators : players.filter(isAct);
 
       let active: NormalizedPlayerState | null = null;
       if (this._manualSpeakerId) {
         const manual = players.find((p) => p.entityId === this._manualSpeakerId);
-        if (manual && (manual.isPlaying || manual.isPaused || !anyActive)) {
+        if (manual && (isAct(manual) || !anyActive)) {
           active = manual;
         }
       }
@@ -723,11 +721,6 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
         clearTimeout(this._holdTimer);
         this._holdTimer = null;
       }
-      if (this._dockObserver) {
-        this._dockObserver.disconnect();
-        this._dockObserver = null;
-        this._observedRootEl = null;
-      }
     }
 
     _onRouteClick(route: NavbarRouteConfig): void {
@@ -977,7 +970,7 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
                                   this._zonePickerOpen = !this._zonePickerOpen;
                                 }}
                               >
-                                ${info.activePlayers.length} active
+                                ${info.activePlayers.length} ${eff.mediaPlayer.active_when === "playing_or_paused" ? "active" : "playing"}
                                 <ha-icon icon="mdi:chevron-up" style="--mdc-icon-size:12px;"></ha-icon>
                               </button>
                             `
@@ -993,18 +986,6 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
                           `
                         : ""}
                     </div>
-                    ${hasMultipleActive
-                      ? html`
-                          <button
-                            class="media-ctrl-btn"
-                            title="Next active speaker"
-                            aria-label="Next active speaker"
-                            @click=${(e: Event) => this._cycleSpeaker(1, e)}
-                          >
-                            <ha-icon icon="mdi:chevron-right"></ha-icon>
-                          </button>
-                        `
-                      : ""}
                     <button
                       class="media-ctrl-btn primary"
                       title="${info.active?.isPlaying ? "Pause" : "Play"}"
@@ -1153,6 +1134,7 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
         `pos-${eff.position}`,
         `style-${eff.style}`,
         eff.glass ? "glass" : "",
+        this._moreOpen || this._zonePickerOpen ? "has-popover" : "",
       ]
         .filter(Boolean)
         .join(" ");

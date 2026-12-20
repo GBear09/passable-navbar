@@ -78,6 +78,10 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
       gap: 8px;
     }
 
+    .pn-root.has-popover {
+      z-index: 25;
+    }
+
     .pn-root > * {
       pointer-events: auto;
     }

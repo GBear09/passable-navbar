@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.1 — 2026-12-20
+- **Fixed popover clickability**: Raised `.pn-root.has-popover` to `z-index: 25` so `.popover-scrim` (`z-index: 20`) no longer intercepts taps on the Active Zone Quick-Switcher or `More` popover.
+- **Strict `active_when` filtering**: Active-player list and quick switcher now strictly respect `media_player.active_when` (default `"playing"`), excluding paused Sonos speakers and updating the chip label to `N playing`.
+- **Cleaner mini-player pill**: Removed the redundant right-facing `>` chevron since horizontal swipe and the `N playing` chip handle switching.
+- **Cleanup**: Removed a stray `_dockObserver` disconnect from `_cancelHold()`.
+
 ## v1.1.0 — 2026-12-20
 - **Interactive swipe-to-close on all sheets**: Drag down smoothly on the sheet handle, header, or top of scrolled content with live velocity tracking and proportional backdrop fade (ignores buttons and sliders).
 - **Perpendicular expanding `More` navbar**: Clicking `More` now expands a matching M3E pill popover directly perpendicular to the navbar (above bottom dock, below top bar, or beside left/right rails) using the same `.nav-item` buttons and badges.

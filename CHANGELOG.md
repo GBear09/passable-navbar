@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.0 — 2026-12-20
+- **Interactive swipe-to-close on all sheets**: Drag down smoothly on the sheet handle, header, or top of scrolled content with live velocity tracking and proportional backdrop fade (ignores buttons and sliders).
+- **Perpendicular expanding `More` navbar**: Clicking `More` now expands a matching M3E pill popover directly perpendicular to the navbar (above bottom dock, below top bar, or beside left/right rails) using the same `.nav-item` buttons and badges.
+- **Better active-player quick switching**: Fixes swipe-vs-click collision on the mini-player pill, restricts cycling to active (`playing`/`paused`) speakers, adds M3 carousel pagination dots, and turns the `N active` chip into a tappable perpendicular Active Zone Quick-Switcher with inline play/pause.
+- **Reliable bottom scroll offset (`auto_padding.offset_px`)**: Uses a live `ResizeObserver` on the dock and applies bottom spacer padding directly to the active view layout element (`hui-sections-view` / `hui-masonry-view`) without double-counting `env(safe-area-inset-bottom)`.
+
 ## v1.0.0 — 2026-12-20
 - Initial release of **Passable Navbar** (hybrid global `passable_navbar:` + `custom:passable-navbar-card` Lovelace card).
 - Material 3 Expressive design system with local Lit extraction, surface container hierarchy, expressive spring motion, light/dark theme safety, and `prefers-reduced-motion` support.

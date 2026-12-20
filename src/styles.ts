@@ -163,6 +163,7 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
        Dock Cluster Row (Nav segments + Standalone Buttons)
        ============================================================ */
     .dock-cluster {
+      position: relative;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -534,6 +535,7 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
        Detached Accessory Row (Mini-Player Pill + Quick-Sheet Icons)
        ============================================================ */
     .accessory-row {
+      position: relative;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -642,6 +644,194 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
       background: var(--mp-primary-container, var(--pn-primary-container));
       color: var(--mp-accent, var(--pn-on-primary-container));
       flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      transition: transform var(--pn-spatial-fast), background var(--pn-effects-fast);
+    }
+
+    button.zone-chip:active {
+      transform: scale(0.92);
+    }
+
+    .media-dots {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      margin-top: 2px;
+    }
+
+    .media-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--mp-on-muted, var(--pn-on-surface-variant)) 42%, transparent);
+      transition: width var(--pn-spatial-fast), background var(--pn-effects-fast);
+    }
+
+    .media-dot.active {
+      width: 12px;
+      background: var(--mp-accent, var(--pn-primary));
+    }
+
+    /* ============================================================
+       Perpendicular Popovers (More Navbar Expansion & Zone Switcher)
+       ============================================================ */
+    .popover-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: transparent;
+    }
+
+    .more-popover {
+      position: absolute;
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 6px;
+      border-radius: var(--pn-radius-sheet);
+      background: var(--pn-surface);
+      border: 1px solid var(--pn-outline-variant);
+      box-shadow: var(--pn-elev-shadow);
+      transform-origin: bottom right;
+      animation: pnPopoverIn 240ms cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .glass .more-popover {
+      background: var(--pn-glass-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+
+    .pos-bottom .more-popover {
+      bottom: calc(100% + 10px);
+      right: 0;
+      flex-direction: column;
+      transform-origin: bottom right;
+    }
+
+    .pos-top .more-popover {
+      top: calc(100% + 10px);
+      right: 0;
+      flex-direction: column;
+      transform-origin: top right;
+    }
+
+    .pos-left .more-popover {
+      left: calc(100% + 10px);
+      bottom: 0;
+      flex-direction: row;
+      transform-origin: bottom left;
+    }
+
+    .pos-right .more-popover {
+      right: calc(100% + 10px);
+      bottom: 0;
+      flex-direction: row;
+      transform-origin: bottom right;
+    }
+
+    .more-popover .nav-item {
+      width: 68px;
+      min-width: 68px;
+      min-height: 52px;
+      padding: 6px 4px;
+      border-radius: var(--pn-radius-lg);
+    }
+
+    @keyframes pnPopoverIn {
+      from { opacity: 0; transform: scale(0.86) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .zone-popover {
+      position: absolute;
+      z-index: 25;
+      left: 0;
+      right: 0;
+      bottom: calc(100% + 10px);
+      padding: 8px;
+      border-radius: var(--pn-radius-sheet);
+      background: var(--mp-surface, var(--pn-surface));
+      color: var(--mp-on-bg, var(--pn-on-surface));
+      border: 1px solid var(--mp-outline, var(--pn-outline-variant));
+      box-shadow: var(--pn-elev-shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 280px;
+      overflow-y: auto;
+      transform-origin: bottom center;
+      animation: pnPopoverIn 240ms cubic-bezier(0.38, 1.21, 0.22, 1);
+    }
+
+    .glass .zone-popover:not(.has-art-palette) {
+      background: var(--pn-glass-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+
+    .zone-popover-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 8px;
+      border-radius: var(--pn-radius-lg);
+      text-align: left;
+      transition: background var(--pn-effects-fast), transform var(--pn-spatial-fast);
+    }
+
+    .zone-popover-row:hover {
+      background: color-mix(in srgb, currentColor 8%, transparent);
+    }
+
+    .zone-popover-row.active {
+      background: var(--mp-primary-container, var(--pn-primary-container));
+      color: var(--mp-on-primary-container, var(--pn-on-primary-container));
+    }
+
+    .zone-popover-thumb {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: color-mix(in srgb, currentColor 12%, transparent);
+    }
+
+    .zone-popover-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .zone-popover-meta {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .zone-popover-name {
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .zone-popover-track {
+      font-size: 11px;
+      opacity: 0.78;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .media-ctrl-btn {

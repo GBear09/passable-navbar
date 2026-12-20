@@ -76,6 +76,7 @@ export function resolveEffectiveConfig(
     bottom_px: raw.auto_padding?.bottom_px,
     top_px: raw.auto_padding?.top_px,
     rail_px: raw.auto_padding?.rail_px,
+    offset_px: typeof raw.auto_padding?.offset_px === "number" ? raw.auto_padding.offset_px : 28,
   };
 
   let routes: NavbarRouteConfig[] = Array.isArray(raw.routes)

@@ -137,6 +137,8 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       _viewportWidth: { state: true },
       _activeSheet: { state: true },
       _activeSheetAction: { state: true },
+      _moreOpen: { state: true },
+      _zonePickerOpen: { state: true },
       _manualSpeakerId: { state: true },
       _artworkPalette: { state: true },
       _progressTick: { state: true },
@@ -148,8 +150,10 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
     config: PassableNavbarConfig | undefined;
     activePath: string;
     _viewportWidth: number;
-    _activeSheet: "media" | "more" | "card" | null;
+    _activeSheet: "media" | "card" | null;
     _activeSheetAction: SheetCardAction | null;
+    _moreOpen: boolean;
+    _zonePickerOpen: boolean;
     _manualSpeakerId: string | null;
     _artworkPalette: ArtworkPalette | null;
     _progressTick: number;
@@ -161,8 +165,18 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
     _resizeHandler: (() => void) | null;
     _locationHandler: (() => void) | null;
     _keyHandler: ((e: KeyboardEvent) => void) | null;
+    _dockObserver: ResizeObserver | null;
+    _observedRootEl: Element | null;
     _touchStartX: number | null;
     _touchStartY: number | null;
+    _mediaSwiped: boolean;
+    _dragStartY: number | null;
+    _dragStartX: number | null;
+    _dragStartTime: number;
+    _dragCurrentY: number;
+    _dragFromHandle: boolean;
+    _isDraggingSheet: boolean;
+    _dragTouchMoveBound: ((e: TouchEvent) => void) | null;
     _holdTimer: number | null;
     _holdFired: boolean;
     _lastMetricsKey: string;
@@ -175,6 +189,8 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       this._viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1024;
       this._activeSheet = null;
       this._activeSheetAction = null;
+      this._moreOpen = false;
+      this._zonePickerOpen = false;
       this._manualSpeakerId = null;
       this._artworkPalette = null;
       this._progressTick = 0;
@@ -186,8 +202,18 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       this._resizeHandler = null;
       this._locationHandler = null;
       this._keyHandler = null;
+      this._dockObserver = null;
+      this._observedRootEl = null;
       this._touchStartX = null;
       this._touchStartY = null;
+      this._mediaSwiped = false;
+      this._dragStartY = null;
+      this._dragStartX = null;
+      this._dragStartTime = 0;
+      this._dragCurrentY = 0;
+      this._dragFromHandle = false;
+      this._isDraggingSheet = false;
+      this._dragTouchMoveBound = null;
       this._holdTimer = null;
       this._holdFired = false;
       this._lastMetricsKey = "";
@@ -209,8 +235,12 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
         this.requestUpdate();
       };
       this._keyHandler = (e: KeyboardEvent) => {
-        if (e.key === "Escape" && this._activeSheet) {
-          this._closeSheet();
+        if (e.key === "Escape") {
+          if (this._activeSheet) this._closeSheet();
+          else if (this._moreOpen || this._zonePickerOpen) {
+            this._moreOpen = false;
+            this._zonePickerOpen = false;
+          }
         }
       };
 
@@ -242,6 +272,11 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
         clearTimeout(this._holdTimer);
         this._holdTimer = null;
       }
+      if (this._dockObserver) {
+        this._dockObserver.disconnect();
+        this._dockObserver = null;
+        this._observedRootEl = null;
+      }
     }
 
     _getEffective(): EffectiveNavbarConfig | null {
@@ -251,13 +286,14 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
 
     _getEffectivePlayersInfo(): {
       players: NormalizedPlayerState[];
+      activePlayers: NormalizedPlayerState[];
       active: NormalizedPlayerState | null;
       playingCount: number;
       hasAnyActive: boolean;
     } {
       const eff = this._getEffective();
       if (!eff || !eff.mediaPlayer.enabled || eff.mediaPlayer.players.length === 0) {
-        return { players: [], active: null, playingCount: 0, hasAnyActive: false };
+        return { players: [], activePlayers: [], active: null, playingCount: 0, hasAnyActive: false };
       }
 
       const players = eff.mediaPlayer.players.map((p) => resolvePlayerState(this.hass, p));
@@ -269,10 +305,17 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       const playingCount = activePlaying.length || players.filter((p) => p.isPlaying).length;
       const anyActive = players.some(isAct);
 
+      // Active players list for quick switching (playing or paused coordinators, falling back to all playing/paused)
+      const activeCoordinators = players.filter((p) => (p.isPlaying || p.isPaused) && !p.isGroupChild);
+      const activePlayers =
+        activeCoordinators.length > 0
+          ? activeCoordinators
+          : players.filter((p) => p.isPlaying || p.isPaused);
+
       let active: NormalizedPlayerState | null = null;
       if (this._manualSpeakerId) {
         const manual = players.find((p) => p.entityId === this._manualSpeakerId);
-        if (manual && (isAct(manual) || !anyActive)) {
+        if (manual && (manual.isPlaying || manual.isPaused || !anyActive)) {
           active = manual;
         }
       }
@@ -283,7 +326,7 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       }
       if (!active) active = players[0] || null;
 
-      return { players, active, playingCount, hasAnyActive: anyActive };
+      return { players, activePlayers, active, playingCount, hasAnyActive: anyActive };
     }
 
     _syncArtworkPalette(): void {
@@ -317,15 +360,16 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       let bottomPx = 0;
       let topPx = 0;
       let railPx = 0;
+      const offset = eff.autoPadding.offset_px ?? 28;
 
       if (eff.autoPadding.enabled && rootEl) {
         const rect = rootEl.getBoundingClientRect();
         if (eff.position === "bottom") {
-          bottomPx = eff.autoPadding.bottom_px ?? Math.max(88, Math.ceil(rect.height + 10));
+          bottomPx = eff.autoPadding.bottom_px ?? Math.ceil(rect.height + offset);
         } else if (eff.position === "top") {
-          topPx = eff.autoPadding.top_px ?? Math.max(76, Math.ceil(rect.height + 10));
+          topPx = eff.autoPadding.top_px ?? Math.ceil(rect.height + offset);
         } else {
-          railPx = eff.autoPadding.rail_px ?? Math.max(84, Math.ceil(rect.width + 12));
+          railPx = eff.autoPadding.rail_px ?? Math.ceil(rect.width + 16);
         }
       }
 
@@ -342,13 +386,179 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       );
     }
 
+    _observeDockSize(): void {
+      if (typeof ResizeObserver === "undefined") return;
+      const rootEl = this.shadowRoot?.querySelector(".pn-root");
+      if (!rootEl || rootEl === this._observedRootEl) return;
+      if (!this._dockObserver) {
+        this._dockObserver = new ResizeObserver(() => this._emitMetrics());
+      } else if (this._observedRootEl) {
+        this._dockObserver.unobserve(this._observedRootEl);
+      }
+      this._dockObserver.observe(rootEl);
+      this._observedRootEl = rootEl;
+    }
+
+    _bindSheetDragListeners(): void {
+      const sheetEl = this.shadowRoot?.querySelector(".popup-sheet") as HTMLElement | null;
+      if (!sheetEl || (sheetEl as any).__pnDragBound) return;
+      (sheetEl as any).__pnDragBound = true;
+
+      const isInteractiveTarget = (ev: Event): boolean => {
+        const path = ev.composedPath ? ev.composedPath() : [];
+        for (const node of path) {
+          if (node === sheetEl) break;
+          if (!(node instanceof HTMLElement)) continue;
+          const tag = node.tagName;
+          if (tag === "BUTTON" || tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || tag === "A") {
+            return true;
+          }
+          if (node.classList?.contains("dimmer-range") || node.classList?.contains("slider-track") || node.getAttribute("role") === "slider") {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const isHandleTarget = (ev: Event): boolean => {
+        const path = ev.composedPath ? ev.composedPath() : [];
+        for (const node of path) {
+          if (node === sheetEl) break;
+          if (node instanceof HTMLElement && (node.classList?.contains("sheet-drag-handle") || node.classList?.contains("popup-header"))) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const isAtScrollTop = (ev: Event): boolean => {
+        const path = ev.composedPath ? ev.composedPath() : [];
+        for (const node of path) {
+          if (node === sheetEl) break;
+          if (node instanceof HTMLElement) {
+            const st = node.scrollTop;
+            if (typeof st === "number" && st > 1) return false;
+          }
+        }
+        const body = sheetEl.querySelector(".popup-body") as HTMLElement | null;
+        if (body && body.scrollTop > 1) return false;
+        return true;
+      };
+
+      const finishDrag = () => {
+        if (this._dragStartY === null) return;
+        const dy = this._dragCurrentY;
+        const dt = Math.max(1, Date.now() - this._dragStartTime);
+        const vy = dy / dt;
+        const wasDragging = this._isDraggingSheet;
+
+        this._dragStartY = null;
+        this._dragStartX = null;
+        this._dragCurrentY = 0;
+        this._dragFromHandle = false;
+        this._isDraggingSheet = false;
+
+        const backdrop = this.shadowRoot?.querySelector(".popup-backdrop") as HTMLElement | null;
+
+        if (!wasDragging) return;
+
+        if (dy > 80 || vy > 0.45) {
+          sheetEl.style.transition = "transform 180ms cubic-bezier(0.32, 0, 0.67, 0)";
+          sheetEl.style.transform = "translateY(100%)";
+          if (backdrop) {
+            backdrop.style.transition = "opacity 180ms ease-out";
+            backdrop.style.opacity = "0";
+          }
+          window.setTimeout(() => this._closeSheet(), 175);
+        } else {
+          sheetEl.style.transition = "transform 240ms cubic-bezier(0.32, 1.15, 0.3, 1)";
+          sheetEl.style.transform = "";
+          if (backdrop) {
+            backdrop.style.transition = "opacity 200ms ease-out";
+            backdrop.style.opacity = "";
+          }
+          window.setTimeout(() => {
+            if (sheetEl) sheetEl.style.transition = "";
+            if (backdrop) backdrop.style.transition = "";
+          }, 250);
+        }
+      };
+
+      sheetEl.addEventListener(
+        "touchstart",
+        (e: TouchEvent) => {
+          if (e.touches.length !== 1) return;
+          if (isInteractiveTarget(e)) return;
+          const handle = isHandleTarget(e);
+          if (!handle && !isAtScrollTop(e)) return;
+          this._dragStartY = e.touches[0].clientY;
+          this._dragStartX = e.touches[0].clientX;
+          this._dragStartTime = Date.now();
+          this._dragCurrentY = 0;
+          this._dragFromHandle = handle;
+          this._isDraggingSheet = false;
+        },
+        { passive: true }
+      );
+
+      sheetEl.addEventListener(
+        "touchmove",
+        (e: TouchEvent) => {
+          if (this._dragStartY === null || this._dragStartX === null || e.touches.length !== 1) return;
+          const dy = e.touches[0].clientY - this._dragStartY;
+          const dx = e.touches[0].clientX - this._dragStartX;
+
+          if (!this._isDraggingSheet) {
+            if (dy < 0) {
+              // Scrolling up inside content -> abort drag capture
+              this._dragStartY = null;
+              return;
+            }
+            const threshold = this._dragFromHandle ? 6 : 12;
+            const ratio = this._dragFromHandle ? 1.0 : 1.3;
+            if (dy > threshold && dy > Math.abs(dx) * ratio) {
+              if (!this._dragFromHandle && !isAtScrollTop(e)) {
+                this._dragStartY = null;
+                return;
+              }
+              this._isDraggingSheet = true;
+            } else if (Math.abs(dx) > 16) {
+              this._dragStartY = null;
+              return;
+            } else {
+              return;
+            }
+          }
+
+          if (e.cancelable) e.preventDefault();
+          const clamped = Math.max(0, dy);
+          this._dragCurrentY = clamped;
+          sheetEl.style.transition = "none";
+          sheetEl.style.transform = `translateY(${clamped}px)`;
+          const backdrop = this.shadowRoot?.querySelector(".popup-backdrop") as HTMLElement | null;
+          if (backdrop) {
+            backdrop.style.transition = "none";
+            backdrop.style.opacity = String(Math.max(0.15, 1 - clamped / 420));
+          }
+        },
+        { passive: false }
+      );
+
+      sheetEl.addEventListener("touchend", finishDrag, { passive: true });
+      sheetEl.addEventListener("touchcancel", finishDrag, { passive: true });
+    }
+
     updated(): void {
       this._syncArtworkPalette();
       this._syncSheetCard();
+      this._observeDockSize();
+      this._bindSheetDragListeners();
       this._emitMetrics();
     }
 
-    _openSheet(mode: "media" | "more" | "card", action?: SheetCardAction): void {
+    _openSheet(mode: "media" | "card", action?: SheetCardAction): void {
+      this._moreOpen = false;
+      this._zonePickerOpen = false;
       this._activeSheet = mode;
       this._activeSheetAction = action || null;
       this._mountedCardKey = "";
@@ -359,6 +569,8 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       this._activeSheetAction = null;
       this._mountedCard = null;
       this._mountedCardKey = "";
+      this._isDraggingSheet = false;
+      this._dragStartY = null;
     }
 
     _buildMediaCardConfig(eff: EffectiveNavbarConfig): Record<string, unknown> {
@@ -383,7 +595,7 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
 
     async _syncSheetCard(): Promise<void> {
       const container = this.shadowRoot?.querySelector(".sheet-card-mount") as HTMLElement | null;
-      if (!container || !this._activeSheet || this._activeSheet === "more") {
+      if (!container || !this._activeSheet) {
         return;
       }
 
@@ -475,23 +687,25 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
     _cycleSpeaker(dir: number, e?: Event): void {
       e?.stopPropagation();
       const info = this._getEffectivePlayersInfo();
-      if (info.players.length <= 1) return;
-      const activeList = info.hasAnyActive
-        ? info.players.filter((p) => p.isPlaying || p.isPaused)
-        : info.players;
-      const pool = activeList.length > 1 ? activeList : info.players;
+      const pool = info.activePlayers.length > 1 ? info.activePlayers : info.players;
+      if (pool.length <= 1) return;
       const curIdx = pool.findIndex((p) => p.entityId === info.active?.entityId);
       const nextIdx = ((curIdx >= 0 ? curIdx : 0) + dir + pool.length) % pool.length;
       this._manualSpeakerId = pool[nextIdx].entityId;
     }
 
-    _togglePlayPause(e: Event): void {
+    _selectSpeaker(entityId: string, e?: Event): void {
+      e?.stopPropagation();
+      this._manualSpeakerId = entityId;
+      this._zonePickerOpen = false;
+    }
+
+    _togglePlayPause(e: Event, entityId?: string): void {
       e.stopPropagation();
       if (!this.hass) return;
-      const info = this._getEffectivePlayersInfo();
-      const target = info.active;
-      if (!target) return;
-      void this.hass.callService("media_player", "media_play_pause", { entity_id: target.entityId });
+      const targetId = entityId || this._getEffectivePlayersInfo().active?.entityId;
+      if (!targetId) return;
+      void this.hass.callService("media_player", "media_play_pause", { entity_id: targetId });
     }
 
     _startHold(action: any): void {
@@ -509,6 +723,11 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
         clearTimeout(this._holdTimer);
         this._holdTimer = null;
       }
+      if (this._dockObserver) {
+        this._dockObserver.disconnect();
+        this._dockObserver = null;
+        this._observedRootEl = null;
+      }
     }
 
     _onRouteClick(route: NavbarRouteConfig): void {
@@ -516,13 +735,12 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
         this._holdFired = false;
         return;
       }
+      this._moreOpen = false;
+      this._zonePickerOpen = false;
       if (route.tap_action) {
         executeNavbarAction(this as unknown as HTMLElement, this.hass, route.tap_action, (sa) => this._openSheet("card", sa));
       } else if (route.url) {
         navigateToPath(route.url);
-      }
-      if (this._activeSheet === "more") {
-        this._closeSheet();
       }
     }
 
@@ -642,9 +860,49 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
           : "";
       const isQuickLaunch = !info.hasAnyActive && eff.mediaPlayer.idle_mode === "quick_launch";
       const progressPct = getLiveProgressPct(info.active);
+      const hasMultipleActive = info.activePlayers.length > 1;
 
       return html`
         <div class="accessory-row">
+          ${this._zonePickerOpen && hasMultipleActive
+            ? html`
+                <div
+                  class="zone-popover ${this._artworkPalette ? "has-art-palette" : ""}"
+                  style="${palStyle}"
+                  role="menu"
+                  aria-label="Active Speakers"
+                >
+                  ${info.activePlayers.map((p) => {
+                    const isSelected = p.entityId === info.active?.entityId;
+                    return html`
+                      <div
+                        class="zone-popover-row ${isSelected ? "active" : ""}"
+                        role="menuitem"
+                        tabindex="0"
+                        @click=${(e: Event) => this._selectSpeaker(p.entityId, e)}
+                      >
+                        <span class="zone-popover-thumb">
+                          ${p.artworkUrl
+                            ? html`<img src="${p.artworkUrl}" alt="" />`
+                            : html`<ha-icon icon="mdi:speaker"></ha-icon>`}
+                        </span>
+                        <div class="zone-popover-meta">
+                          <span class="zone-popover-name">${p.name}</span>
+                          <span class="zone-popover-track">${p.title}${p.subtitle && p.subtitle !== p.name ? ` · ${p.subtitle}` : ""}</span>
+                        </div>
+                        <button
+                          class="media-ctrl-btn ${p.isPlaying ? "primary" : ""}"
+                          aria-label="${p.isPlaying ? "Pause" : "Play"} ${p.name}"
+                          @click=${(e: Event) => this._togglePlayPause(e, p.entityId)}
+                        >
+                          <ha-icon icon="${p.isPlaying ? "mdi:pause" : "mdi:play"}"></ha-icon>
+                        </button>
+                      </div>
+                    `;
+                  })}
+                </div>
+              `
+            : ""}
           ${showMediaPill
             ? isQuickLaunch
               ? html`
@@ -672,17 +930,31 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
                     aria-label="Open Media Player"
                     @touchstart=${(e: TouchEvent) => {
                       this._touchStartX = e.touches[0]?.clientX ?? null;
+                      this._touchStartY = e.touches[0]?.clientY ?? null;
                     }}
                     @touchend=${(e: TouchEvent) => {
-                      if (this._touchStartX === null) return;
+                      if (this._touchStartX === null || this._touchStartY === null) return;
                       const endX = e.changedTouches[0]?.clientX ?? this._touchStartX;
+                      const endY = e.changedTouches[0]?.clientY ?? this._touchStartY;
                       const dx = endX - this._touchStartX;
+                      const dy = endY - this._touchStartY;
                       this._touchStartX = null;
-                      if (Math.abs(dx) > 42) {
+                      this._touchStartY = null;
+                      if (hasMultipleActive && Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                        this._mediaSwiped = true;
                         this._cycleSpeaker(dx < 0 ? 1 : -1);
+                        window.setTimeout(() => {
+                          this._mediaSwiped = false;
+                        }, 320);
                       }
                     }}
-                    @click=${() => this._openSheet("media")}
+                    @click=${() => {
+                      if (this._mediaSwiped) {
+                        this._mediaSwiped = false;
+                        return;
+                      }
+                      this._openSheet("media");
+                    }}
                   >
                     <span class="media-thumb">
                       ${info.active?.artworkUrl
@@ -693,17 +965,40 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
                       <span class="media-title">${info.active?.title || "Media"}</span>
                       <span class="media-sub">
                         <span>${info.active?.name || ""}</span>
-                        ${info.playingCount > 1
-                          ? html`<span class="zone-chip">${info.playingCount} playing</span>`
+                        ${hasMultipleActive
+                          ? html`
+                              <button
+                                class="zone-chip"
+                                title="Choose active speaker"
+                                aria-label="Choose active speaker"
+                                @click=${(e: Event) => {
+                                  e.stopPropagation();
+                                  this._moreOpen = false;
+                                  this._zonePickerOpen = !this._zonePickerOpen;
+                                }}
+                              >
+                                ${info.activePlayers.length} active
+                                <ha-icon icon="mdi:chevron-up" style="--mdc-icon-size:12px;"></ha-icon>
+                              </button>
+                            `
                           : ""}
                       </span>
+                      ${hasMultipleActive
+                        ? html`
+                            <div class="media-dots" aria-hidden="true">
+                              ${info.activePlayers.map(
+                                (p) => html`<span class="media-dot ${p.entityId === info.active?.entityId ? "active" : ""}"></span>`
+                              )}
+                            </div>
+                          `
+                        : ""}
                     </div>
-                    ${info.players.length > 1
+                    ${hasMultipleActive
                       ? html`
                           <button
                             class="media-ctrl-btn"
-                            title="Switch active speaker"
-                            aria-label="Switch active speaker"
+                            title="Next active speaker"
+                            aria-label="Next active speaker"
                             @click=${(e: Event) => this._cycleSpeaker(1, e)}
                           >
                             <ha-icon icon="mdi:chevron-right"></ha-icon>
@@ -760,49 +1055,6 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
     _renderSheet(eff: EffectiveNavbarConfig): unknown {
       if (!this._activeSheet) return "";
 
-      if (this._activeSheet === "more") {
-        const overflow = eff.routes.slice(eff.mobileMaxRoutes);
-        return html`
-          <div
-            class="popup-backdrop"
-            @click=${(e: Event) => {
-              if (e.target === e.currentTarget) this._closeSheet();
-            }}
-          >
-            <div class="popup-sheet" role="dialog" aria-modal="true" aria-label="More Navigation">
-              <div class="sheet-drag-handle"></div>
-              <div class="popup-header">
-                <button class="close-button" aria-label="Close" @click=${() => this._closeSheet()}>
-                  <ha-icon icon="mdi:close"></ha-icon>
-                </button>
-                <div class="popup-title-stack">
-                  <h3>${eff.moreLabel}</h3>
-                  <div class="popup-subtitle">Additional destinations</div>
-                </div>
-              </div>
-              <div class="popup-body">
-                <div class="more-grid">
-                  ${overflow.map((r) => {
-                    const active = isRouteActive(r, this.activePath);
-                    const badge = evaluateBadgeRules(this.hass, r.badge_rules);
-                    return html`
-                      <button
-                        class="more-tile ${active ? "active" : ""}"
-                        @click=${() => this._onRouteClick(r)}
-                      >
-                        <ha-icon icon="${active && r.active_icon ? r.active_icon : r.icon}"></ha-icon>
-                        <span class="more-tile-label">${r.label}</span>
-                        ${this._renderBadge(badge)}
-                      </button>
-                    `;
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        `;
-      }
-
       const isMedia = this._activeSheet === "media";
       const fillHeight = isMedia || !!this._activeSheetAction?.fill_height;
       const info = isMedia ? this._getEffectivePlayersInfo() : null;
@@ -840,19 +1092,7 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
             @passable-sheet-close=${(e: Event) => this._handleSheetCustomEvent(e)}
             @browser_mod.close_popup=${(e: Event) => this._handleSheetCustomEvent(e)}
           >
-            <div
-              class="sheet-drag-handle"
-              @touchstart=${(e: TouchEvent) => {
-                this._touchStartY = e.touches[0]?.clientY ?? null;
-              }}
-              @touchend=${(e: TouchEvent) => {
-                if (this._touchStartY === null) return;
-                const endY = e.changedTouches[0]?.clientY ?? this._touchStartY;
-                const dy = endY - this._touchStartY;
-                this._touchStartY = null;
-                if (dy > 55) this._closeSheet();
-              }}
-            ></div>
+            <div class="sheet-drag-handle"></div>
             <div class="popup-header">
               <button class="close-button" aria-label="Close" @click=${() => this._closeSheet()}>
                 <ha-icon icon="mdi:close"></ha-icon>
@@ -920,6 +1160,15 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       const showAccessoryRow = eff.position === "bottom" || eff.position === "top";
 
       return html`
+        ${this._moreOpen || this._zonePickerOpen
+          ? html`<div
+              class="popover-scrim"
+              @click=${() => {
+                this._moreOpen = false;
+                this._zonePickerOpen = false;
+              }}
+            ></div>`
+          : ""}
         <div class="${rootCls}">
           ${showAccessoryRow ? this._renderAccessoryRow(eff) : ""}
           <nav class="dock-cluster" aria-label="Dashboard Navigation">
@@ -932,14 +1181,18 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
                   ${useOverflow && sIdx === segments.length - 1
                     ? html`
                         <button
-                          class="nav-item ${overflowActive ? "active" : ""} ${eff.showLabels ? "" : "no-label"}"
+                          class="nav-item ${overflowActive || this._moreOpen ? "active" : ""} ${eff.showLabels ? "" : "no-label"}"
                           aria-label="${eff.moreLabel}"
-                          @click=${() => this._openSheet("more")}
+                          aria-expanded="${this._moreOpen ? "true" : "false"}"
+                          @click=${() => {
+                            this._zonePickerOpen = false;
+                            this._moreOpen = !this._moreOpen;
+                          }}
                         >
                           <ha-ripple></ha-ripple>
                           <span class="nav-pill-indicator">
-                            <ha-icon icon="${eff.moreIcon}"></ha-icon>
-                            ${this._renderBadge(overflowBadge)}
+                            <ha-icon icon="${this._moreOpen ? "mdi:close" : eff.moreIcon}"></ha-icon>
+                            ${this._moreOpen ? "" : this._renderBadge(overflowBadge)}
                           </span>
                           ${eff.showLabels ? html`<span class="nav-label">${eff.moreLabel}</span>` : ""}
                         </button>
@@ -948,6 +1201,13 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
                 </div>
               `
             )}
+            ${useOverflow && this._moreOpen
+              ? html`
+                  <div class="more-popover" role="menu" aria-label="${eff.moreLabel}">
+                    ${overflowRoutes.map((r) => this._renderNavItem(r, eff.showLabels))}
+                  </div>
+                `
+              : ""}
             ${this._renderStandaloneSlots(trailingStandalone)}
           </nav>
         </div>

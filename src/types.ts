@@ -189,6 +189,7 @@ export interface AutoPaddingConfig {
   bottom_px?: number;
   top_px?: number;
   rail_px?: number;
+  offset_px?: number;
 }
 
 export interface NavbarProfileConfig {
@@ -249,6 +250,7 @@ export interface EffectiveNavbarConfig {
     bottom_px?: number;
     top_px?: number;
     rail_px?: number;
+    offset_px: number;
   };
   routes: NavbarRouteConfig[];
   standaloneButtons: StandaloneButtonConfig[];

@@ -151,6 +151,8 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       _moreOpen: { state: true },
       _zonePickerOpen: { state: true },
       _manualSpeakerId: { state: true },
+      _sheetMediaEntityId: { state: true },
+      _stickyPausedSpeakerId: { state: true },
       _artworkPalette: { state: true },
       _progressTick: { state: true },
     };
@@ -166,10 +168,16 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
     _moreOpen: boolean;
     _zonePickerOpen: boolean;
     _manualSpeakerId: string | null;
+    _sheetMediaEntityId: string | null;
+    _stickyPausedSpeakerId: string | null;
     _artworkPalette: ArtworkPalette | null;
     _progressTick: number;
 
-    _mountedCard: (HTMLElement & { hass?: HomeAssistant; setConfig?: (cfg: any) => void }) | null;
+    _mountedCard: (HTMLElement & {
+      hass?: HomeAssistant;
+      setConfig?: (cfg: any) => void;
+      setActiveRoom?: (entityId: string) => void;
+    }) | null;
     _mountedCardKey: string;
     _lastArtKey: string;
     _progressTimer: number | null;
@@ -203,6 +211,8 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       this._moreOpen = false;
       this._zonePickerOpen = false;
       this._manualSpeakerId = null;
+      this._sheetMediaEntityId = null;
+      this._stickyPausedSpeakerId = null;
       this._artworkPalette = null;
       this._progressTick = 0;
 
@@ -321,23 +331,53 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       // Active players list for quick switching strictly respects media_player.active_when
       const activeCoordinators = players.filter((p) => isAct(p) && !p.isGroupChild);
       const activePlayers =
-        activeCoordinators.length > 0 ? activeCoordinators : players.filter(isAct);
+        activeCoordinators.length > 0 ? [...activeCoordinators] : players.filter(isAct);
+
+      // Keep a sticky paused speaker pinned if the user paused it from the navbar
+      const sticky = this._stickyPausedSpeakerId
+        ? players.find((p) => p.entityId === this._stickyPausedSpeakerId) || null
+        : null;
+      const stickyValid = Boolean(sticky && (sticky.isPaused || sticky.isPlaying));
+      if (stickyValid && sticky && !activePlayers.some((p) => p.entityId === sticky.entityId)) {
+        activePlayers.unshift(sticky);
+      }
+
+      const pickPriorityPlayer = (pool: NormalizedPlayerState[]): NormalizedPlayerState | null => {
+        const playingLeader = pool.find((p) => p.isPlaying && !p.isGroupChild);
+        if (playingLeader) return playingLeader;
+        const anyPlaying = pool.find((p) => p.isPlaying);
+        if (anyPlaying) return anyPlaying;
+        if (activeWhen === "playing_or_paused") {
+          const pausedLeader = pool.find((p) => p.isPaused && !p.isGroupChild);
+          if (pausedLeader) return pausedLeader;
+          const anyPaused = pool.find((p) => p.isPaused);
+          if (anyPaused) return anyPaused;
+        }
+        return null;
+      };
 
       let active: NormalizedPlayerState | null = null;
-      if (this._manualSpeakerId) {
+      if (stickyValid && sticky) {
+        active = sticky;
+      } else if (this._manualSpeakerId) {
         const manual = players.find((p) => p.entityId === this._manualSpeakerId);
         if (manual && (isAct(manual) || !anyActive)) {
           active = manual;
         }
       }
-      if (!active) active = players.find((p) => isAct(p) && !p.isGroupChild) || null;
-      if (!active) active = players.find(isAct) || null;
+      if (!active) active = pickPriorityPlayer(players);
       if (!active && eff.mediaPlayer.default_entity) {
         active = players.find((p) => p.entityId === eff.mediaPlayer.default_entity) || null;
       }
       if (!active) active = players[0] || null;
 
-      return { players, activePlayers, active, playingCount, hasAnyActive: anyActive };
+      return {
+        players,
+        activePlayers,
+        active,
+        playingCount,
+        hasAnyActive: anyActive || stickyValid,
+      };
     }
 
     _syncArtworkPalette(): void {
@@ -592,6 +632,8 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       this._zonePickerOpen = false;
       this._activeSheet = mode;
       this._activeSheetAction = action || null;
+      this._sheetMediaEntityId =
+        mode === "media" ? this._getEffectivePlayersInfo().active?.entityId || null : null;
       this._mountedCardKey = "";
     }
 
@@ -604,6 +646,8 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
     _closeSheet(): void {
       this._activeSheet = null;
       this._activeSheetAction = null;
+      this._sheetMediaEntityId = null;
+      this._stickyPausedSpeakerId = null;
       this._mountedCard = null;
       this._mountedCardKey = "";
       this._isDraggingSheet = false;
@@ -612,7 +656,11 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
 
     _buildMediaCardConfig(eff: EffectiveNavbarConfig): Record<string, unknown> {
       const info = this._getEffectivePlayersInfo();
-      const targetEntity = info.active?.entityId || eff.mediaPlayer.default_entity || eff.mediaPlayer.players[0]?.entity_id;
+      const targetEntity =
+        this._sheetMediaEntityId ||
+        info.active?.entityId ||
+        eff.mediaPlayer.default_entity ||
+        eff.mediaPlayer.players[0]?.entity_id;
       return {
         type: "custom:passable-media-player-card",
         layout: "hub",
@@ -644,7 +692,7 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
 
       if (this._activeSheet === "media") {
         cardCfg = this._buildMediaCardConfig(eff);
-        key = `media:${String(cardCfg.entity_id || "")}`;
+        key = "media";
       } else if (this._activeSheet === "card" && this._activeSheetAction?.card) {
         cardCfg = this._activeSheetAction.card;
         key = `card:${JSON.stringify(cardCfg)}`;
@@ -724,25 +772,108 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
     _cycleSpeaker(dir: number, e?: Event): void {
       e?.stopPropagation();
       const info = this._getEffectivePlayersInfo();
+      if (this._activeSheet === "media") {
+        const pool = info.players;
+        if (pool.length <= 1) return;
+        const curId = this._sheetMediaEntityId || info.active?.entityId;
+        const curIdx = pool.findIndex((p) => p.entityId === curId);
+        const nextIdx = ((curIdx >= 0 ? curIdx : 0) + dir + pool.length) % pool.length;
+        const nextId = pool[nextIdx].entityId;
+        this._sheetMediaEntityId = nextId;
+        this._manualSpeakerId = nextId;
+        this._stickyPausedSpeakerId = null;
+        this._mountedCard?.setActiveRoom?.(nextId);
+        return;
+      }
       const pool = info.activePlayers.length > 1 ? info.activePlayers : info.players;
       if (pool.length <= 1) return;
       const curIdx = pool.findIndex((p) => p.entityId === info.active?.entityId);
       const nextIdx = ((curIdx >= 0 ? curIdx : 0) + dir + pool.length) % pool.length;
+      this._stickyPausedSpeakerId = null;
       this._manualSpeakerId = pool[nextIdx].entityId;
     }
 
     _selectSpeaker(entityId: string, e?: Event): void {
       e?.stopPropagation();
+      this._stickyPausedSpeakerId = null;
       this._manualSpeakerId = entityId;
       this._zonePickerOpen = false;
     }
 
-    _togglePlayPause(e: Event, entityId?: string): void {
+    async _togglePlayPause(e: Event, entityId?: string): Promise<void> {
       e.stopPropagation();
       if (!this.hass) return;
-      const targetId = entityId || this._getEffectivePlayersInfo().active?.entityId;
+      const info = this._getEffectivePlayersInfo();
+      const targetId = entityId || info.active?.entityId;
       if (!targetId) return;
-      void this.hass.callService("media_player", "media_play_pause", { entity_id: targetId });
+      const player = info.players.find((p) => p.entityId === targetId) || null;
+      const hwSt = this.hass.states?.[targetId];
+      const hwAttrs = hwSt?.attributes || {};
+      const maId = player?.maEntityId || null;
+      const maSt = maId ? this.hass.states?.[maId] : undefined;
+      const maAttrs = maSt?.attributes || {};
+
+      if (player?.isPlaying) {
+        this._stickyPausedSpeakerId = player.entityId;
+        this._manualSpeakerId = player.entityId;
+        if (maId && maSt?.state === "playing") {
+          await this.hass.callService("media_player", "media_pause", { entity_id: maId });
+        } else {
+          await this.hass.callService("media_player", "media_pause", { entity_id: targetId });
+        }
+        return;
+      }
+
+      const hwContentId = typeof hwAttrs.media_content_id === "string" ? hwAttrs.media_content_id : "";
+      const isMaStreamUrl = /^https?:\/\/[^/]+:\d+\/(?:single|flow|multi)\//i.test(hwContentId);
+      const isMaPlaylist = String(hwAttrs.media_playlist || "").toLowerCase() === "music assistant";
+      const maIsActive = maSt?.state === "playing" || maSt?.state === "paused";
+      const usingMaFallbackTrack =
+        !hwAttrs.media_title && Boolean(maAttrs.media_title || maAttrs.media_content_id);
+      const isMaTrackSynced = Boolean(
+        maAttrs.media_content_id &&
+          (!hwAttrs.media_title || maAttrs.media_title === hwAttrs.media_title)
+      );
+      const preferMaPlayback = Boolean(
+        maId &&
+          (maIsActive ||
+            isMaPlaylist ||
+            isMaStreamUrl ||
+            usingMaFallbackTrack ||
+            isMaTrackSynced)
+      );
+
+      if (preferMaPlayback && maId) {
+        const maUri = String(maAttrs.media_content_id || "");
+        const canReplayUri = Boolean(maUri && !/^https?:\/\//i.test(maUri));
+        const hasActiveQueue = Boolean(maAttrs.active_queue);
+        if (maSt?.state === "idle" && !hasActiveQueue && canReplayUri) {
+          await this.hass.callService(
+            "music_assistant",
+            "play_media",
+            { media_id: maUri, enqueue: "play" },
+            { entity_id: maId }
+          );
+          return;
+        }
+        try {
+          await this.hass.callService("media_player", "media_play", { entity_id: maId });
+        } catch (err) {
+          if (maSt?.state === "idle" && canReplayUri) {
+            await this.hass.callService(
+              "music_assistant",
+              "play_media",
+              { media_id: maUri, enqueue: "play" },
+              { entity_id: maId }
+            );
+          } else {
+            throw err;
+          }
+        }
+        return;
+      }
+
+      await this.hass.callService("media_player", "media_play_pause", { entity_id: targetId });
     }
 
     _nextTrack(e: Event, player?: NormalizedPlayerState | null): void {
@@ -1110,12 +1241,18 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       const isMedia = this._activeSheet === "media";
       const fillHeight = isMedia || !!this._activeSheetAction?.fill_height;
       const info = isMedia ? this._getEffectivePlayersInfo() : null;
+      const sheetActive =
+        isMedia && info
+          ? (this._sheetMediaEntityId
+              ? info.players.find((p) => p.entityId === this._sheetMediaEntityId)
+              : null) || info.active
+          : null;
       const palStyle =
         isMedia && eff.mediaPlayer.use_art_colors && info?.hasAnyActive
           ? paletteToInlineStyle(this._artworkPalette)
           : "";
       const title = isMedia
-        ? info?.active?.name || "Media Player"
+        ? sheetActive?.name || "Media Player"
         : this._activeSheetAction?.title || "Panel";
       const subtitle = isMedia
         ? info?.playingCount
@@ -1143,6 +1280,14 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
             @close-dialog=${(e: Event) => this._handleSheetCustomEvent(e)}
             @passable-sheet-close=${(e: Event) => this._handleSheetCustomEvent(e)}
             @browser_mod.close_popup=${(e: Event) => this._handleSheetCustomEvent(e)}
+            @passable-media-room-changed=${(e: CustomEvent) => {
+              const eid = e.detail?.entityId;
+              if (eid) {
+                this._sheetMediaEntityId = eid;
+                this._manualSpeakerId = eid;
+                this._stickyPausedSpeakerId = null;
+              }
+            }}
           >
             <div class="sheet-drag-handle"></div>
             <div class="popup-header">

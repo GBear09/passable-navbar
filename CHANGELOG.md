@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.4 — 2026-12-21
+- **Prevent media sheet remount on pause**: Keyed the mounted `<passable-media-player-card>` stably as `"media"` while the sheet is open, tracked the active room via `passable-media-room-changed` and `_sheetMediaEntityId`, and synced the header `Switch` button through `setActiveRoom(entityId)`.
+- **Sticky paused speaker & priority ranking**: Ranked actively `playing` speakers ahead of `paused` speakers when `active_when: "playing_or_paused"`, and kept a speaker pinned after pausing it from the navbar pill until you switch rooms or reopen the sheet.
+- **Smart Music Assistant resume routing**: Routed Play/Resume/Pause to the paired `*_ma` Music Assistant entity when the track is MA-backed (with `music_assistant.play_media` fallback if the MA queue was cleared while idle).
+
 ## v1.1.3 — 2026-12-20
 - **Inline Skip Next button on media player chip**: Added a `mdi:skip-next` control next to Play/Pause on the navbar media pill when the active player supports skipping (`NEXT_TRACK` feature flag) and is playing or paused.
 - **Music Assistant queue awareness**: `_nextTrack()` targets the active Music Assistant entity when playing/paused so queue and radio skips work properly, falling back to the hardware entity otherwise.

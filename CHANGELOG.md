@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.5 — 2026-12-25
+- **Dynamic width-aware overflow (zero cropping)**: Added `_computePrimaryRouteCount()` to estimate horizontal capacity after accounting for viewport width, segment chrome, and visible standalone buttons (such as the trailing `3D` button), automatically moving extra routes into the `More` popover on narrower screens so buttons never crop.
+- **Scrollable `More` popover & narrow-screen safety**: Added `max-height: calc(100dvh - 180px); overflow-y: auto;` to `.more-popover`, `min-width: 0` on `.nav-segment`, and a `@media (max-width: 360px)` compact padding rule.
+
 ## v1.1.4 — 2026-12-21
 - **Prevent media sheet remount on pause**: Keyed the mounted `<passable-media-player-card>` stably as `"media"` while the sheet is open, tracked the active room via `passable-media-room-changed` and `_sheetMediaEntityId`, and synced the header `Switch` button through `setActiveRoom(entityId)`.
 - **Sticky paused speaker & priority ranking**: Ranked actively `playing` speakers ahead of `paused` speakers when `active_when: "playing_or_paused"`, and kept a speaker pinned after pausing it from the navbar pill until you switch rooms or reopen the sheet.

@@ -231,6 +231,7 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
       border: 1px solid var(--pn-outline-variant);
       box-shadow: var(--pn-elev-shadow);
       max-width: 100%;
+      min-width: 0;
       overflow: hidden;
       transition: background var(--pn-effects-default), border-color var(--pn-effects-default);
     }
@@ -699,6 +700,8 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
       background: var(--pn-surface);
       border: 1px solid var(--pn-outline-variant);
       box-shadow: var(--pn-elev-shadow);
+      max-height: calc(100dvh - 180px);
+      overflow-y: auto;
       transform-origin: bottom right;
       animation: pnPopoverIn 240ms cubic-bezier(0.38, 1.21, 0.22, 1);
     }
@@ -1154,6 +1157,18 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    /* Narrow Screen Safety */
+    @media (max-width: 360px) {
+      .nav-item {
+        min-width: 48px;
+        padding: 4px 4px;
+      }
+
+      .standalone-btn {
+        padding: 0 11px;
+      }
     }
 
     /* Reduced Motion Accessibility */

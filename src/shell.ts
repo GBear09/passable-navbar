@@ -1317,16 +1317,145 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
       `;
     }
 
+    _estimateNavItemWidth(label: string, showLabels: boolean): number {
+      if (!showLabels) return 56;
+      return Math.max(56, Math.min(76, Math.ceil(14 + label.length * 6.5)));
+    }
+
+    _estimateStandaloneButtonsWidth(
+      buttons: StandaloneButtonConfig[],
+      style: "floating" | "docked"
+    ): number {
+      const visible = buttons.filter((btn) => {
+        if (!btn.hide_when_zero) return true;
+        const badge = evaluateBadgeRules(this.hass, btn.badge_rules, btn.count_entity);
+        const count = getEntityNumericCount(this.hass, btn.count_entity);
+        return count > 0 || badge.show;
+      });
+      if (!visible.length) return 0;
+
+      const groups = new Map<string, StandaloneButtonConfig[]>();
+      const slots: Array<
+        { type: "single"; btn: StandaloneButtonConfig } | { type: "group"; btns: StandaloneButtonConfig[] }
+      > = [];
+      for (const b of visible) {
+        if (b.group) {
+          if (!groups.has(b.group)) {
+            const arr: StandaloneButtonConfig[] = [];
+            groups.set(b.group, arr);
+            slots.push({ type: "group", btns: arr });
+          }
+          groups.get(b.group)!.push(b);
+        } else {
+          slots.push({ type: "single", btn: b });
+        }
+      }
+
+      const clusterGap = style === "floating" ? 8 : 4;
+      let total = 0;
+      for (const slot of slots) {
+        if (slot.type === "single") {
+          const b = slot.btn;
+          const btnW = b.label
+            ? Math.max(52, Math.ceil(28 + 20 + 6 + b.label.length * 7.5))
+            : style === "docked"
+              ? 44
+              : 52;
+          total += btnW + 2 + clusterGap;
+        } else {
+          let groupInner = 0;
+          for (let i = 0; i < slot.btns.length; i++) {
+            const b = slot.btns[i];
+            const btnW = b.label
+              ? Math.max(44, Math.ceil(28 + 20 + 6 + b.label.length * 7.5))
+              : 44;
+            groupInner += btnW + (i > 0 ? 2 : 0);
+          }
+          total += 14 + groupInner + clusterGap;
+        }
+      }
+      return total;
+    }
+
+    _computePrimaryRouteCount(
+      eff: EffectiveNavbarConfig,
+      leadingStandalone: StandaloneButtonConfig[],
+      trailingStandalone: StandaloneButtonConfig[]
+    ): number {
+      const totalRoutes = eff.routes.length;
+      if (totalRoutes === 0) return 0;
+
+      const configuredMax =
+        eff.isMobile && eff.mobileMaxRoutes > 0
+          ? Math.min(totalRoutes, eff.mobileMaxRoutes)
+          : totalRoutes;
+
+      if (eff.position === "left" || eff.position === "right") {
+        return configuredMax;
+      }
+
+      const outerPad = (eff.style === "floating" ? 20 : 12) + 4;
+      const standaloneW =
+        this._estimateStandaloneButtonsWidth(leadingStandalone, eff.style) +
+        this._estimateStandaloneButtonsWidth(trailingStandalone, eff.style);
+      const availableForNav = Math.max(0, this._viewportWidth - outerPad - standaloneW);
+
+      const measureRoutesWidth = (routes: NavbarRouteConfig[], includeMore: boolean): number => {
+        const segs: NavbarRouteConfig[][] = [];
+        let cur: NavbarRouteConfig[] = [];
+        for (const r of routes) {
+          if (r.segment_break && cur.length > 0) {
+            segs.push(cur);
+            cur = [];
+          }
+          cur.push(r);
+        }
+        if (cur.length > 0) segs.push(cur);
+        if (segs.length === 0) segs.push([]);
+
+        const segChrome = eff.style === "floating" ? 14 : 4;
+        const betweenSegs = eff.style === "floating" ? 8 : 9;
+        let width = 0;
+
+        for (let sIdx = 0; sIdx < segs.length; sIdx++) {
+          if (sIdx > 0) width += betweenSegs;
+          const seg = segs[sIdx];
+          let segW = segChrome;
+          for (let i = 0; i < seg.length; i++) {
+            segW += this._estimateNavItemWidth(seg[i].label, eff.showLabels) + (i > 0 ? 2 : 0);
+          }
+          if (includeMore && sIdx === segs.length - 1) {
+            segW += (seg.length > 0 ? 2 : 0) + this._estimateNavItemWidth(eff.moreLabel, eff.showLabels);
+          }
+          width += segW;
+        }
+        return width;
+      };
+
+      if (configuredMax >= totalRoutes && measureRoutesWidth(eff.routes, false) <= availableForNav) {
+        return totalRoutes;
+      }
+
+      const upper = Math.min(configuredMax, totalRoutes - 1);
+      for (let k = upper; k >= 1; k--) {
+        if (measureRoutesWidth(eff.routes.slice(0, k), true) <= availableForNav) {
+          return k;
+        }
+      }
+      return 1;
+    }
+
     render(): unknown {
       const eff = this._getEffective();
       if (!eff || !eff.enabled) return html``;
 
-      const useOverflow =
-        eff.isMobile &&
-        eff.mobileMaxRoutes > 0 &&
-        eff.routes.length > eff.mobileMaxRoutes;
-      const primaryRoutes = useOverflow ? eff.routes.slice(0, eff.mobileMaxRoutes) : eff.routes;
-      const overflowRoutes = useOverflow ? eff.routes.slice(eff.mobileMaxRoutes) : [];
+      const leadingStandalone = eff.standaloneButtons.filter((b) => b.placement === "leading");
+      const trailingStandalone = eff.standaloneButtons.filter((b) => b.placement !== "leading");
+
+      const primaryCount = this._computePrimaryRouteCount(eff, leadingStandalone, trailingStandalone);
+      const useOverflow = primaryCount < eff.routes.length;
+      const primaryRoutes = eff.routes.slice(0, primaryCount);
+      const overflowRoutes = eff.routes.slice(primaryCount);
       const overflowActive = overflowRoutes.some((r) => isRouteActive(r, this.activePath));
       const overflowBadge = useOverflow ? aggregateOverflowBadge(this.hass, overflowRoutes) : { show: false, severity: "primary" as const };
 
@@ -1341,9 +1470,6 @@ export function createNavbarShellClass(lit: HaLitBundle): any {
         currentSeg.push(r);
       }
       if (currentSeg.length > 0) segments.push(currentSeg);
-
-      const leadingStandalone = eff.standaloneButtons.filter((b) => b.placement === "leading");
-      const trailingStandalone = eff.standaloneButtons.filter((b) => b.placement !== "leading");
 
       const rootCls = [
         "pn-root",

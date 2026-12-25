@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.6 — 2026-12-25
+- **Full-screen mobile media sheets**: Expanded `.popup-sheet.fill-height` to fill the mobile viewport (`100dvh` × `100%`, edge-to-edge with `env(safe-area-inset-top, 0px)`) to maximize screen real estate and control accessibility across screen sizes.
+- **Taller/wider desktop modal**: Increased `@media (min-width: 768px)` `.popup-sheet.fill-height` dimensions to `min(92vw, 960px)` × `min(90dvh, 860px)` with `max-height: calc(100dvh - 40px)`.
+
 ## v1.1.5 — 2026-12-25
 - **Dynamic width-aware overflow (zero cropping)**: Added `_computePrimaryRouteCount()` to estimate horizontal capacity after accounting for viewport width, segment chrome, and visible standalone buttons (such as the trailing `3D` button), automatically moving extra routes into the `More` popover on narrower screens so buttons never crop.
 - **Scrollable `More` popover & narrow-screen safety**: Added `max-height: calc(100dvh - 180px); overflow-y: auto;` to `.more-popover`, `min-width: 0` on `.nav-segment`, and a `@media (max-width: 360px)` compact padding rule.

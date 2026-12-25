@@ -979,8 +979,12 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
     }
 
     .popup-sheet.fill-height {
-      height: min(90dvh, 740px);
-      max-height: calc(100dvh - 12px);
+      height: 100dvh;
+      max-height: 100dvh;
+      max-width: 100%;
+      border-radius: 0;
+      border: none;
+      padding-top: env(safe-area-inset-top, 0px);
     }
 
     @media (min-width: 768px) {
@@ -990,8 +994,12 @@ export function buildNavbarStyles(css: (strings: TemplateStringsArray, ...values
         border-bottom: 1px solid var(--mp-outline, var(--pn-outline-variant));
       }
       .popup-sheet.fill-height {
-        max-width: 820px;
-        height: min(84dvh, 720px);
+        max-width: min(92vw, 960px);
+        height: min(90dvh, 860px);
+        max-height: calc(100dvh - 40px);
+        border-radius: var(--pn-radius-sheet);
+        border: 1px solid var(--mp-outline, var(--pn-outline-variant));
+        padding-top: 0;
       }
     }
 
